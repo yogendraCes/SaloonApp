@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { getLocalDateISO } from '@/lib/date';
+import { hasConflict } from '@/lib/scheduling';
 
 export type UserRole = 'admin' | 'freelancer' | 'client';
 
@@ -46,6 +48,8 @@ export type Appointment = {
 };
 
 export type State = {
+  hasHydrated: boolean;
+  setHasHydrated: (hydrated: boolean) => void;
   activeRole: UserRole;
   activeStaffId: string;
   staff: Staff[];
@@ -71,32 +75,14 @@ export type State = {
   deleteStaff: (id: string) => void;
 };
 
-/** Convert HH:MM string to total minutes from midnight */
-function toMinutes(time: string): number {
-  const [h, m] = time.split(':').map(Number);
-  return h * 60 + m;
-}
-
-/** Returns true if two time windows overlap */
-function hasConflict(
-  startA: string,
-  durA: number,
-  startB: string,
-  durB: number,
-): boolean {
-  const a1 = toMinutes(startA);
-  const a2 = a1 + durA;
-  const b1 = toMinutes(startB);
-  const b2 = b1 + durB;
-  return a1 < b2 && b1 < a2;
-}
-
 // Use local date to avoid UTC shifting the day backward for IST (+05:30) users
-const todayLocal = new Date().toLocaleDateString('en-CA'); // gives YYYY-MM-DD in local tz
+const todayLocal = getLocalDateISO();
 
 export const useStore = create<State>()(
   persist(
     (set, get) => ({
+      hasHydrated: false,
+      setHasHydrated: (hasHydrated) => set({ hasHydrated }),
       activeRole: 'admin',
       activeStaffId: 's1',
       staff: [
@@ -242,6 +228,9 @@ export const useStore = create<State>()(
     }),
     {
       name: 'zenyme-storage',
+      onRehydrateStorage: () => (state) => {
+        state?.setHasHydrated(true);
+      },
     }
   )
 );

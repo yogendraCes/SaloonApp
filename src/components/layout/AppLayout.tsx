@@ -96,14 +96,18 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs ${
             activeRole === 'freelancer' ? 'bg-[#A5A58D]/25 text-[#3C3C2E]' : 'bg-[#A49A87]/25 text-[#2C2923]'
           }`}>
-            {activeRole === 'freelancer' ? currentStaff.name.charAt(0) : 'A'}
+            {activeRole === 'freelancer' ? (currentStaff?.name.charAt(0) ?? 'S') : 'A'}
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-xs font-semibold text-[#262420] truncate leading-none">
-              {activeRole === 'freelancer' ? currentStaff.name : 'Admin User'}
+              {activeRole === 'freelancer' ? (currentStaff?.name ?? 'Stylist') : 'Admin User'}
             </p>
             <p className="text-[10px] text-[#7C756A] truncate mt-1 leading-none">
-              {activeRole === 'freelancer' ? `Stylist (${currentStaff.commissionRate}% split)` : 'Salon Administrator'}
+              {activeRole === 'freelancer'
+                ? currentStaff
+                  ? `Stylist (${currentStaff.commissionRate}% split)`
+                  : 'No stylist selected'
+                : 'Salon Administrator'}
             </p>
           </div>
         </div>

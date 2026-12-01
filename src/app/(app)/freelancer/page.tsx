@@ -1,6 +1,7 @@
 'use client';
 
 import { useStore } from '@/store/useStore';
+import { calculateStylistPayout } from '@/lib/payouts';
 import {
   Wallet,
   Share2,
@@ -19,31 +20,51 @@ import { useState } from 'react';
 import Link from 'next/link';
 
 export default function FreelancerPortalPage() {
-  const { activeStaffId, staff, appointments, services, customers } = useStore();
+  const { activeStaffId, staff, appointments, services, customers, hasHydrated } = useStore();
   const [copied, setCopied] = useState(false);
 
+  if (!hasHydrated) {
+    return (
+      <div className="p-4 md:p-8 max-w-7xl mx-auto text-sm text-slate-500">
+        Loading freelancer workspace...
+      </div>
+    );
+  }
+
   const currentStylist = staff.find((s) => s.id === activeStaffId) || staff[0];
+
+  if (!currentStylist) {
+    return (
+      <div className="p-4 md:p-8 max-w-7xl mx-auto">
+        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-500 text-sm">
+          No stylists configured yet. Add a staff member in Staff Management to view the Freelancer Portal.
+        </div>
+      </div>
+    );
+  }
 
   // Appointments for this specific freelancer
   const stylistAppointments = appointments.filter((a) => a.staffId === currentStylist.id);
 
-  // Financial calculations
+  const payout = calculateStylistPayout({
+    appointments: stylistAppointments,
+    services,
+    commissionRate: currentStylist.commissionRate,
+    boothRent: currentStylist.boothRent,
+    model: 'hybrid',
+  });
+
   const completedApps = stylistAppointments.filter((a) => a.status === 'completed');
-  
-  const grossBilling = completedApps.reduce((sum, app) => {
-    const service = services.find((s) => s.id === app.serviceId);
-    return sum + (service?.price || 0);
-  }, 0);
+  const {
+    grossBilling,
+    commissionEarned,
+    totalTips,
+    boothRentDeduction,
+    workedDaysCount,
+    netTakeHome,
+  } = payout;
 
-  const commissionEarned = Math.round((grossBilling * currentStylist.commissionRate) / 100);
-
-  const totalTips = completedApps.reduce((sum, app) => sum + (app.tips || 0), 0);
-
-  const boothRentTotal = currentStylist.boothRent; // daily rent
-
-  const netTakeHome = commissionEarned + totalTips - (completedApps.length > 0 ? boothRentTotal : 0);
-
-  const bookingLink = `${typeof window !== 'undefined' ? window.location.origin : ''}/book?stylist=${currentStylist.id}`;
+  const bookingLink = `${typeof window !== 'undefined' ? window.location.origin : ''}/book?staff=${currentStylist.id}`;
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(bookingLink);
@@ -92,7 +113,7 @@ export default function FreelancerPortalPage() {
 
           <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
             <Link
-              href={`/book?stylist=${currentStylist.id}`}
+              href={`/book?staff=${currentStylist.id}`}
               className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 rounded-xl font-bold text-sm transition-all shadow-md active:scale-95"
             >
               <Scissors className="w-4 h-4" />
@@ -137,8 +158,10 @@ export default function FreelancerPortalPage() {
           {/* Booth Rent */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Booth Rent Fee</p>
-            <p className="text-2xl font-bold text-rose-600 mt-2">-₹{boothRentTotal}</p>
-            <p className="text-[11px] text-slate-400 mt-1">Daily chair rental</p>
+            <p className="text-2xl font-bold text-rose-600 mt-2">-₹{boothRentDeduction.toLocaleString()}</p>
+            <p className="text-[11px] text-slate-400 mt-1">
+              {workedDaysCount} worked {workedDaysCount === 1 ? 'day' : 'days'} &times; ₹{currentStylist.boothRent}
+            </p>
           </div>
 
           {/* Net Take-Home Pay (Highlight) */}
@@ -185,7 +208,11 @@ export default function FreelancerPortalPage() {
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-bold text-slate-900">{customer?.name}</p>
                             <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${
-                              app.status === 'completed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                              app.status === 'completed'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : app.status === 'cancelled'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-amber-100 text-amber-800'
                             }`}>
                               {app.status}
                             </span>
@@ -293,7 +320,7 @@ export default function FreelancerPortalPage() {
                 <span className="text-[9px] text-slate-400 font-mono mt-0.5">SCAN TO BOOK</span>
               </div>
               <div>
-                <p className="text-xs font-semibold text-slate-800">Scan & Book Aisha</p>
+                <p className="text-xs font-semibold text-slate-800">Scan & Book {currentStylist.name.split(' ')[0]}</p>
                 <p className="text-[11px] text-slate-400 mt-0.5">Clients can scan to book directly</p>
               </div>
             </div>

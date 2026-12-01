@@ -1,0 +1,20 @@
+# Zenyme — Phase 2 Database Design Review Summary
+
+This document summarizes the architectural review and revisions applied to [DATABASE_DESIGN.md](file:///Users/yogi/Desktop/Yogendra/SaloonApp/docs/DATABASE_DESIGN.md) prior to Phase 2 implementation.
+
+---
+
+## Summary of Revisions (All 10 Requirements Addressed)
+
+| # | Area | Issue in Initial Draft | Revision Applied in `DATABASE_DESIGN.md` |
+|---|---|---|---|
+| 1 | **Exclusion Constraint** | `appointments` excluded on `(staff_id, time_window)` without `salon_id` and included `'completed'` in blocking statuses. `staff_compensation_configs` used closed `daterange(..., '[]')`. | Updated `appointments` GiST exclusion constraint to `(salon_id WITH =, staff_id WITH =, time_window WITH &&) WHERE (status IN ('pending', 'confirmed'))`. Updated `staff_compensation_configs` to `(salon_id, staff_id, daterange(..., '[)'))` half-open range. |
+| 2 | **Booking Lifecycle & MVP Behavior** | Statuses were listed only as an enum without valid transitions or MVP payment-independent rules. | Defined the full 5-state lifecycle (`pending`, `confirmed`, `completed`, `cancelled`, `no_show`), valid transition matrix, terminal states, trigger enforcement, `pending_expires_at`, and MVP payment-independent `confirmed` default. |
+| 3 | **Secure Guest Access & OTP** | Single `guest_access_token_hash` column on `appointments` lacked expiry, revocation, and rate-limit details. | Added `guest_booking_tokens` table (`token_hash`, `expires_at`, `revoked_at`, `last_used_at`), `request_ip_hash` + `locked_until` + `consumed_at` on `booking_otp_challenges`, explicit send/verify rate limits, and server-only Route Handler access. |
+| 4 | **RLS SQL Policies & Grants** | RLS was summarized in a prose table without concrete SQL policies, grants, or `search_path` hardening. | Added full SQL `REVOKE ALL`, explicit `GRANT` statements per role, `SECURITY DEFINER` helpers with `SET search_path = public, auth`, and `CREATE POLICY` statements for all 21 tables. |
+| 5 | **Immutable Earnings Ledger** | Payout math depended on querying `staff_compensation_configs` dynamically, risking retroactive changes. | Added append-only `stylist_earnings_ledger` with snapshot columns (`commissionable_base_snapshot`, `commission_rate_snapshot`, `compensation_model_snapshot`), immutability trigger (no `DELETE`, `UPDATE` only for one-time `payout_id` assignment), and partial unique indexes preventing duplicate credits or duplicate daily booth-rent charges. |
+| 6 | **Multi-Service Duration & Buffers** | Multi-service duration and buffer aggregation rules were not specified. | Added `sort_order` and `buffer_minutes_snapshot` to `appointment_services`, total duration/buffer/price columns to `appointments`, and the explicit formula: sum of service durations + single trailing buffer after the final service. |
+| 7 | **Customer Claiming & Duplicates** | Duplicate prevention and safe claiming needed explicit conflict and security rules. | Enforced E.164 check constraint + `UNIQUE (salon_id, phone_e164)`, safe `ON CONFLICT` upsert preserving existing `profile_id`, verified-phone-only claiming RPC that revokes guest tokens, and owner-only `merge_customers` flow. |
+| 8 | **Constraints & Indexes** | Several value bounds and partial indexes were omitted. | Added E.164 regex checks, slug regex, duration/price/rating/commission bounds, break-within-shift checks, and targeted partial/composite indexes for availability, OTP rate limiting, pending expiry, and unsettled ledger rows. |
+| 9 | **Transactions & Concurrency** | Concurrency handling needed explicit transaction isolation, lock behavior, and retry idempotency. | Documented `idempotency_key` (`UNIQUE (salon_id, idempotency_key)`), `READ COMMITTED` `create_booking` RPC flow, and `23P01` (`exclusion_violation`) → `409 Conflict` handling without coarse table locks. |
+| 10 | **Open Business Assumptions** | Remaining edge-case decisions were implicit. | Documented 5 explicit assumptions in Section 11 (MVP `pending` usage, OTP SMS/WhatsApp provider, multi-service buffer rule, stylist status permissions, and booth-rent cadence default). |

@@ -20,19 +20,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import Link from 'next/link';
-
-function toMinutes(time: string): number {
-  const [h, m] = time.split(':').map(Number);
-  return h * 60 + m;
-}
-
-function hasConflict(startA: string, durA: number, startB: string, durB: number): boolean {
-  const a1 = toMinutes(startA);
-  const a2 = a1 + durA;
-  const b1 = toMinutes(startB);
-  const b2 = b1 + durB;
-  return a1 < b2 && b1 < a2;
-}
+import { getLocalDateISO } from '@/lib/date';
+import { hasConflict, toMinutes } from '@/lib/scheduling';
 
 function BookingWizard() {
   const searchParams = useSearchParams();
@@ -41,9 +30,7 @@ function BookingWizard() {
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [selectedService, setSelectedService] = useState<Service | null>(null);
   const [selectedStaff, setSelectedStaff] = useState<Staff | null>(null);
-  const [selectedDate, setSelectedDate] = useState<string>(
-    new Date().toLocaleDateString('en-CA')
-  );
+  const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateISO());
   const [selectedTime, setSelectedTime] = useState<string>('10:00');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -53,7 +40,7 @@ function BookingWizard() {
 
   // Read URL query params on mount to pre-select staff or service
   useEffect(() => {
-    const staffIdParam = searchParams.get('staff');
+    const staffIdParam = searchParams.get('staff') || searchParams.get('stylist');
     const serviceIdParam = searchParams.get('service');
 
     if (staffIdParam) {
@@ -112,7 +99,7 @@ function BookingWizard() {
 
   // Check if slot has already passed for today
   const isSlotInPast = (slotTime: string): boolean => {
-    const todayStr = new Date().toLocaleDateString('en-CA');
+    const todayStr = getLocalDateISO();
     if (selectedDate !== todayStr) return false;
     const now = new Date();
     const currentMinutes = now.getHours() * 60 + now.getMinutes();

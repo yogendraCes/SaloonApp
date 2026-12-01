@@ -4,6 +4,7 @@ import { SALON_CONFIG } from '@/config/salon.config';
 import { useStore } from '@/store/useStore';
 import { useState, useMemo } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import {
   Scissors,
   Star,
@@ -409,10 +410,12 @@ export default function SalonPublicStorefront() {
                 key={i}
                 className="group relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 aspect-[4/5]"
               >
-                <img
+                <Image
                   src={photo.url}
                   alt={photo.title}
-                  className="w-full h-full object-cover object-center group-hover:scale-110 transition-transform duration-700"
+                  fill
+                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                  className="object-cover object-center group-hover:scale-110 transition-transform duration-700"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent opacity-90 group-hover:opacity-95 transition-opacity" />
                 <div className="absolute bottom-0 inset-x-0 p-5">
@@ -425,10 +428,12 @@ export default function SalonPublicStorefront() {
 
           {/* Video Experience Banner */}
           <div className="mt-10 relative rounded-3xl overflow-hidden border border-slate-800 aspect-[21/9] max-h-[360px] group">
-            <img
+            <Image
               src={SALON_CONFIG.media.ambianceVideoThumb}
               alt="Salon Tour Preview"
-              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+              fill
+              sizes="(max-width: 1280px) 100vw, 1280px"
+              className="object-cover group-hover:scale-105 transition-transform duration-700"
             />
             <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-[2px] flex flex-col items-center justify-center p-6 text-center">
               <button
@@ -572,10 +577,12 @@ export default function SalonPublicStorefront() {
                 key={i}
                 className="group relative overflow-hidden rounded-2xl border border-[#968F83]/30 aspect-square"
               >
-                <img
+                <Image
                   src={item.url}
                   alt={item.title}
-                  className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                  fill
+                  sizes="(max-width: 768px) 50vw, (max-width: 1024px) 33vw, 16vw"
+                  className="object-cover group-hover:scale-110 transition-transform duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#1C1A17] via-[#1C1A17]/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity p-3 flex flex-col justify-end">
                   <p className="text-[10px] text-[#A49A87] font-bold uppercase">{item.category}</p>

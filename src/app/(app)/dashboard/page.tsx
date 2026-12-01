@@ -1,12 +1,13 @@
 'use client';
 
 import { useStore } from '@/store/useStore';
+import { getLocalDateISO } from '@/lib/date';
 import { Users, Calendar, TrendingUp, DollarSign } from 'lucide-react';
 
 export default function DashboardPage() {
-  const { customers, appointments, services } = useStore();
+  const { customers, appointments, services, hasHydrated } = useStore();
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = getLocalDateISO();
   const todayAppointments = appointments.filter(a => a.date === today);
 
   const todayRevenue = todayAppointments
@@ -22,6 +23,12 @@ export default function DashboardPage() {
     { name: 'Revenue Today', value: `₹${todayRevenue.toLocaleString()}`, icon: DollarSign, change: '+8%', changeType: 'positive' },
     { name: 'Growth', value: '24.5%', icon: TrendingUp, change: '+4.1%', changeType: 'positive' },
   ];
+
+  if (!hasHydrated) {
+    return (
+      <div className="p-4 md:p-8 text-sm text-[#7C756A]">Loading dashboard...</div>
+    );
+  }
 
   return (
     <div className="p-4 md:p-8">
@@ -77,7 +84,11 @@ export default function DashboardPage() {
                       </div>
                     </div>
                     <div className={`px-2.5 py-1 text-xs font-semibold rounded-full ${
-                      app.status === 'completed' ? 'bg-[#A5A58D]/25 text-[#3C3C2E]' : 'bg-[#A49A87]/25 text-[#4B453A]'
+                      app.status === 'completed'
+                        ? 'bg-[#A5A58D]/25 text-[#3C3C2E]'
+                        : app.status === 'cancelled'
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-[#A49A87]/25 text-[#4B453A]'
                     }`}>
                       {app.status}
                     </div>

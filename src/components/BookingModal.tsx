@@ -7,6 +7,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { cn } from '@/lib/utils';
+import { formatTime12h, hasConflict } from '@/lib/scheduling';
 
 // ─── Booking (create) modal ───────────────────────────────────────────────────
 
@@ -45,7 +46,12 @@ export function BookingModal({
   });
 
   const selectedStaffId = watch('staffId');
+  const selectedServiceId = watch('serviceId');
   const selectedTime = watch('startTime');
+
+  const selectedServiceDuration = useMemo(() => {
+    return services.find((s) => s.id === selectedServiceId)?.duration ?? 30;
+  }, [services, selectedServiceId]);
 
   const timeSlots = useMemo(() => {
     const slots = [];
@@ -65,25 +71,14 @@ export function BookingModal({
 
   const availableSlots = useMemo(() => {
     return timeSlots.map((time) => {
-      const [h, m] = time.split(':').map(Number);
-      const slotMins = h * 60 + m;
-      
-      let isAvailable = true;
-      for (const app of staffAppointments) {
-        const [ah, am] = app.startTime.split(':').map(Number);
-        const appStartMins = ah * 60 + am;
+      const conflict = staffAppointments.some((app) => {
         const appService = services.find((s) => s.id === app.serviceId);
-        const appDuration = appService?.duration || 30;
-        const appEndMins = appStartMins + appDuration;
-        
-        if (slotMins >= appStartMins && slotMins < appEndMins) {
-          isAvailable = false;
-          break;
-        }
-      }
-      return { time, isAvailable };
+        const appDuration = appService?.duration ?? 30;
+        return hasConflict(time, selectedServiceDuration, app.startTime, appDuration);
+      });
+      return { time, isAvailable: !conflict };
     });
-  }, [timeSlots, staffAppointments, services]);
+  }, [timeSlots, staffAppointments, services, selectedServiceDuration]);
 
   useEffect(() => {
     if (selectedStaffId && isOpen) {
@@ -98,15 +93,6 @@ export function BookingModal({
       }
     }
   }, [selectedStaffId, availableSlots, selectedTime, setValue, isOpen]);
-
-  const formatTime = (time: string) => {
-    if (!time) return '';
-    const [h, m] = time.split(':');
-    const hour = parseInt(h, 10);
-    const ampm = hour >= 12 ? 'PM' : 'AM';
-    const hour12 = hour % 12 || 12;
-    return `${hour12}:${m} ${ampm}`;
-  };
 
   // Reset form whenever the modal opens and pre-fill slot if provided
   useEffect(() => {
@@ -250,7 +236,7 @@ export function BookingModal({
                         : "bg-white border-slate-200 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50"
                     )}
                   >
-                    {formatTime(time)}
+                    {formatTime12h(time)}
                   </button>
                 ))}
               </div>
