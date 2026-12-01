@@ -23,12 +23,14 @@ Tracked per `writing-block.md` Section 16. A task is marked `[x]` only after imp
 - [ ] User approval to begin Phase 2 implementation
 
 ## Phase 2 — Backend and Database Foundation
-- [ ] Configure Supabase project and environment variables
-- [ ] Install and configure separate browser and server Supabase clients
-- [ ] Author SQL migrations for core and supporting tables
-- [ ] Configure database constraints (UUIDs, FKs, indexes, appointment overlap constraint)
-- [ ] Configure and verify Row Level Security (RLS) policies
-- [ ] Implement server-side database access helpers and error handling
+- [x] Configure Supabase environment template and typed env helpers (`.env.example`, `src/lib/env.ts`)
+- [x] Install and configure separate browser, server, admin, and middleware Supabase clients
+- [x] Author SQL migrations for core, ledger, OTP/guest-token, and audit tables (`0001_initial_schema.sql`)
+- [x] Configure database constraints (UUIDs, composite FKs, indexes, GiST exclusion constraints, lifecycle & ledger triggers, `create_booking` & `claim_customer_records` RPCs)
+- [x] Configure Row Level Security (RLS) policies, grants, and `SECURITY DEFINER` helpers (`0002_rls_policies.sql`)
+- [x] Add idempotent Zenyme Studio seed migration (`0004_seed_zenyme_studio.sql`)
+- [x] Implement server-side database types, error mapping, and salon catalog helper (`src/types/database.ts`, `src/lib/errors.ts`, `src/lib/db/salon.ts`)
+- [ ] Apply migrations to a live/local Supabase instance once credentials are configured in `.env.local`
 
 ## Phase 3 — Authentication and Authorization
 - [ ] Implement customer, salon owner, and stylist registration
