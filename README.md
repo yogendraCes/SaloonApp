@@ -1,81 +1,92 @@
-# Zenyme — Luxury Salon & Independent Stylist SaaS Platform
+# Zenyme — Full-Stack Salon & Independent Stylist SaaS
 
-> A modern, full-featured two-sided salon management and client booking platform built with Next.js 15, React 19, TypeScript, Tailwind CSS v4, and Zustand state engine with real-time double-booking prevention.
-
-![Zenyme Storefront & SaaS Dashboard](https://images.unsplash.com/photo-1560066984-138dadb4c035?auto=format&fit=crop&w=1200&q=80)
+Zenyme is a multi-tenant salon management and appointment-booking SaaS platform built with **Next.js 15**, **React 19**, **TypeScript**, **Tailwind CSS v4**, and **Supabase (PostgreSQL + Auth + Row Level Security)**.
 
 ---
 
-## 🌟 Key Highlights & Architecture
+## Key Features
 
-Zenyme bridges the gap between **high-end salon customers** who demand seamless online booking and **salon owners & independent booth-rent stylists** who need real-time appointment scheduling, revenue split accounting, and client CRM management.
+### 1. Public Storefront & Online Booking (`/`, `/book`, `/booking/[reference]`)
+- **Live PostgreSQL Storefront (`/`)**: Displays active salon services by category, master stylists, and timezone-aware open/closed status (`Asia/Kolkata`).
+- **4-Step Booking Wizard (`/book`)**:
+  - Multi-service selection with combined duration & trailing buffer calculation.
+  - Specific stylist or **Any Available Master Stylist** assignment.
+  - Real-time **15-minute availability engine** (`/api/availability`) respecting salon operating hours, holidays, stylist breaks, exceptions, and minimum lead time.
+  - **Guest OTP Phone Verification** (`/api/bookings/otp/send` & `/verify`) with rate limiting and lockout.
+  - **Database-Enforced Double-Booking Lock**: PostgreSQL GiST exclusion constraint (`btree_gist`) prevents concurrent overlapping bookings (`23P01` → `409 Conflict`).
+  - **Scoped Guest Link (`/booking/[reference]?token=...`)**: View or cancel a booking within the salon's cancellation window.
 
-### 1. ✂️ Client Booking Storefront (`/book`)
-- **Luxury Service Showcase**: Scissor cuts, balayage color transformations, royal beard sculpting, and aromatherapy head spas with pricing & duration transparency.
-- **Master Stylist Selector**: Browse master stylists, ratings, specialties, and bio details.
-- **Anti-Collision Time Matrix**: Live double-booking protection ensuring time slots already booked by another customer or passed in the day are locked out dynamically.
-- **1-Tap WhatsApp Concierge Confirmation**: Pre-formatted WhatsApp confirmation link auto-generated for instant client-to-salon communication.
+### 2. Customer Portal (`/my-bookings`, `/account`)
+- **Upcoming & Past Bookings**: View, reschedule, or cancel appointments.
+- **OTP-Verified History Claiming**: Link past guest bookings by verifying phone ownership (`claim_customer_records()` RPC).
 
-### 2. 📊 Two-Sided Management Workspace (`/dashboard`, `/freelancer`)
-- **Salon Owner Admin View**: High-level salon metrics (Total Customers, Appointments Today, Revenue Today, Growth trends), appointment manager, service catalog management, and staff roster.
-- **Independent Stylist / Freelancer Portal**: Customized financial dashboard showing commission splits (e.g. 70/30 rate), daily booth rent deductions, personal earnings calculation, and daily schedule filter.
-- **Interactive Role Switcher**: Instant top-bar toggle allowing portfolio reviewers and evaluators to swap between **Salon Owner**, **Freelance Stylist**, and **Client Booking Mode** on the fly.
+### 3. Salon Owner Workspace (`/dashboard`, `/appointments`, `/customers`, `/services`, `/staff`, `/billing`, `/settings`)
+- **Overview Dashboard (`/dashboard`)**: Real daily/weekly/monthly revenue, appointment counts, and top stylist/service performance.
+- **Appointments Calendar (`/appointments`)**: Multi-staff time grid, status filtering, walk-in booking, completion with tips & payment method, no-show, and cancel.
+- **Salon Settings (`/settings`)**: Profile, booking rules, weekly hours, and holidays/closures.
+- **Services & Staff (`/services`, `/staff`)**: Categories, durations, buffers, soft-deactivation, service assignments, weekly hours/breaks, and effective-dated compensation configs (`commission_only`, `booth_rent_only`, `hybrid`).
+- **Customers & Billing (`/customers`, `/billing`)**: Searchable CRM, appointment history, offline payment recording, and downloadable receipts.
 
----
+### 4. Independent Stylist Portal (`/freelancer`, `/appointments`)
+- **Immutable Earnings Ledger**: Powered by `stylist_earnings_ledger` (append-only triggers) with period filtering (`Last 7 Days`, `This Month`, `All Time`), tips, daily booth-rent deductions, and payout history.
+- **Self-Service Schedule & Profile**: Update bio, specialties, weekly hours, and days-off exceptions.
+- **Direct Booking Link & Scannable QR Code**: `/book?staff=<id>` deep-link + `QRCodeSVG`.
 
-## 🛠️ Technology Stack
-
-- **Framework**: [Next.js 15](https://nextjs.org/) (App Router, Server Components, Client Hydration)
-- **UI Library**: [React 19](https://react.dev/)
-- **Language**: [TypeScript](https://www.typescriptlang.org/)
-- **Styling**: [Tailwind CSS v4](https://tailwindcss.com/) & Lucide Icons
-- **State Management**: [Zustand](https://github.com/pmndrs/zustand) with `localStorage` persistent middleware
-- **Deployment**: Vercel & Node.js
-
----
-
-## 💡 Real vs. Mock Data Transparency
-
-- **State & Storage**: Powered by a robust client-side Zustand state store persisted to browser `localStorage` (`zenyme-storage`).
-- **Data Engine**: Pre-seeded with a realistic mock salon dataset (4 customers, 4 appointments, 4 master stylists, 5 service offerings).
-- **Business Logic**: Real-time slot conflict matrix algorithms, dynamic revenue calculation, commission split computation, and full CRUD mutations run live in browser.
+### 5. Payments & Notifications (`/api/payments/razorpay/*`, `/api/webhooks/razorpay`)
+- Server-side Razorpay order creation, HMAC-SHA256 payment & webhook signature verification, idempotent webhook processing, and owner refunds.
+- Transactional email notification service (`notifications` table + Resend adapter).
 
 ---
 
-## 🚀 Getting Started
+## Technology Stack
+- **Frontend**: Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4, Lucide Icons, `qrcode.react`
+- **Backend & Database**: Supabase (PostgreSQL 15+, Supabase Auth, `@supabase/ssr`, Row Level Security)
+- **Validation**: Zod + React Hook Form
+- **Testing**: Vitest (unit & live Supabase integration) + Playwright (E2E smoke suite)
 
-### Prerequisites
-- Node.js 18.x or 20.x installed
-- `npm` or `yarn` or `pnpm`
+---
 
-### Installation & Local Run
+## Setup & Local Development
 
+### 1. Install Dependencies
 ```bash
-# 1. Clone the repository
-git clone https://github.com/yogendraCes/SaloonApp.git
-
-# 2. Navigate to project directory
-cd SaloonApp
-
-# 3. Install dependencies
 npm install
-
-# 4. Start the local development server
-npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) (or the port outputted in shell) to experience the live application.
+### 2. Configure Environment Variables
+Copy `.env.example` to `.env.local` and fill in your Supabase project credentials:
+```bash
+cp .env.example .env.local
+```
+Required variables:
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`)
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `SERVER_OTP_SECRET` (random 32-byte hex string)
+
+Optional (Phase 9 live payments & email):
+- `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`
+- `RESEND_API_KEY`, `NOTIFICATION_FROM_EMAIL`
+
+### 3. Apply Database Migrations
+Run the SQL files in `supabase/migrations/` (`0001` through `0007`) in order in the Supabase **SQL Editor**.
+
+### 4. Run Dev Server & Checks
+```bash
+npm run dev          # Start local dev server
+npx tsc --noEmit     # TypeScript check
+npm run lint         # ESLint check
+npm test             # Vitest unit tests
+npm run test:integration # Live Supabase RLS & concurrency tests
+npm run build        # Production Next.js build
+```
 
 ---
 
-## 📸 Screenshots & Workflow
-
-| Storefront & Lookbook | Client Booking Wizard | Freelancer Portal |
-| :--- | :--- | :--- |
-| Verified luxury styling options & reviews | 4-step anti-collision booking experience | Commission split & booth rent accounting |
-
----
-
-## 📄 License
-
-Distributed under the MIT License. See `LICENSE` for more information.
+## Documentation Index
+- [Current Architecture](docs/CURRENT_ARCHITECTURE.md)
+- [Database Design](docs/DATABASE_DESIGN.md)
+- [Architecture & ER Diagrams](docs/ARCHITECTURE_AND_ER.md)
+- [API Reference](docs/API_REFERENCE.md)
+- [Audit Report](docs/AUDIT_REPORT.md)
+- [Project Progress](docs/PROJECT_PROGRESS.md)

@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useState, useEffect } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useState, useEffect, useMemo } from 'react';
 import {
   LayoutDashboard,
   Calendar,
@@ -15,10 +15,16 @@ import {
   Menu,
   X,
   Wallet,
+  UserCircle,
+  Settings,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { RoleSwitcherBar } from './RoleSwitcherBar';
 import { useStore } from '@/store/useStore';
+import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { isSupabaseConfigured } from '@/lib/env';
+import { canRoleAccessPath, getDefaultHomeForRole, type EffectiveRole } from '@/lib/auth/rbac';
+import type { AuthContext } from '@/lib/auth/session';
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
@@ -28,21 +34,52 @@ const navigation = [
   { name: 'Services', href: '/services', icon: Briefcase },
   { name: 'Staff', href: '/staff', icon: UserPlus },
   { name: 'Billing', href: '/billing', icon: CreditCard },
+  { name: 'Settings', href: '/settings', icon: Settings },
+  { name: 'My Bookings', href: '/my-bookings', icon: Calendar },
+  { name: 'Account', href: '/account', icon: UserCircle },
 ];
 
-export function AppLayout({ children }: { children: React.ReactNode }) {
+export function AppLayout({
+  children,
+  auth = null,
+  isDemoMode = false,
+}: {
+  children: React.ReactNode;
+  auth?: AuthContext | null;
+  isDemoMode?: boolean;
+}) {
   const pathname = usePathname();
+  const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const { activeRole, activeStaffId, staff } = useStore();
+
+  const effectiveRole: EffectiveRole = useMemo(() => {
+    if (auth) return auth.effectiveRole;
+    if (isDemoMode) {
+      return activeRole === 'freelancer' ? 'independent_stylist' : 'salon_owner';
+    }
+    return 'customer';
+  }, [auth, isDemoMode, activeRole]);
+
+  const visibleNavigation = useMemo(
+    () => navigation.filter((item) => canRoleAccessPath(effectiveRole, item.href)),
+    [effectiveRole],
+  );
+
+  // Enforce route-level RBAC redirect if authenticated user visits an unauthorized management route
+  useEffect(() => {
+    if (auth && !canRoleAccessPath(auth.effectiveRole, pathname)) {
+      router.replace(getDefaultHomeForRole(auth.effectiveRole));
+    }
+  }, [auth, pathname, router]);
 
   const currentStaff = staff.find((s) => s.id === activeStaffId) || staff[0];
 
-  // Close sidebar on route change (mobile)
   useEffect(() => {
     setSidebarOpen(false);
   }, [pathname]);
 
-  // Close sidebar on Escape key
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setSidebarOpen(false);
@@ -51,10 +88,39 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener('keydown', handleEsc);
   }, []);
 
+  const handleLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      if (isSupabaseConfigured()) {
+        const supabase = createSupabaseBrowserClient();
+        await supabase.auth.signOut();
+      }
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      router.push('/login');
+      router.refresh();
+      setIsLoggingOut(false);
+    }
+  };
+
+  const displayName = auth
+    ? auth.fullName
+    : activeRole === 'freelancer'
+      ? (currentStaff?.name ?? 'Stylist')
+      : 'Admin User';
+
+  const displaySubtitle = auth
+    ? auth.effectiveRole.replace('_', ' ')
+    : activeRole === 'freelancer'
+      ? currentStaff
+        ? `Stylist (${currentStaff.commissionRate}% split)`
+        : 'No stylist selected'
+      : 'Salon Administrator';
+
   const sidebarContent = (
     <>
       <div className="h-16 flex items-center px-6 border-b border-[#E8E5DF] flex-shrink-0 bg-[#F5F4F3]">
-        <Link href="/dashboard" className="flex items-center gap-2 text-xl font-bold text-[#262420]">
+        <Link href={getDefaultHomeForRole(effectiveRole)} className="flex items-center gap-2 text-xl font-bold text-[#262420]">
           <div className="bg-[#A49A87] text-[#1C1A17] p-2 rounded-lg shadow-sm">
             <Scissors className="w-5 h-5" />
           </div>
@@ -66,7 +132,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       </div>
 
       <nav className="flex-1 px-4 py-6 space-y-1 overflow-y-auto bg-[#F9F8F6]">
-        {navigation.map((item) => {
+        {visibleNavigation.map((item) => {
           const isActive = pathname.startsWith(item.href);
           const isFreelancerItem = item.href === '/freelancer';
           return (
@@ -83,9 +149,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             >
               <item.icon className={cn('w-5 h-5', isActive ? 'text-[#8C8270]' : isFreelancerItem ? 'text-[#8C8C72]' : 'text-[#968F83]')} />
               <span>{item.name}</span>
-              {isFreelancerItem && (
-                <span className="ml-auto bg-[#A5A58D]/25 text-[#3C3C2E] text-[10px] font-bold px-1.5 py-0.5 rounded uppercase">New</span>
-              )}
             </Link>
           );
         })}
@@ -93,42 +156,36 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
       <div className="p-4 border-t border-[#E8E5DF] flex-shrink-0 bg-[#F5F4F3]">
         <div className="flex items-center gap-3 px-2 py-2 bg-white rounded-lg border border-[#E8E5DF] shadow-xs">
-          <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs ${
-            activeRole === 'freelancer' ? 'bg-[#A5A58D]/25 text-[#3C3C2E]' : 'bg-[#A49A87]/25 text-[#2C2923]'
-          }`}>
-            {activeRole === 'freelancer' ? (currentStaff?.name.charAt(0) ?? 'S') : 'A'}
+          <div className="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs bg-[#A49A87]/25 text-[#2C2923]">
+            {displayName.charAt(0).toUpperCase()}
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-xs font-semibold text-[#262420] truncate leading-none">
-              {activeRole === 'freelancer' ? (currentStaff?.name ?? 'Stylist') : 'Admin User'}
+              {displayName}
             </p>
-            <p className="text-[10px] text-[#7C756A] truncate mt-1 leading-none">
-              {activeRole === 'freelancer'
-                ? currentStaff
-                  ? `Stylist (${currentStaff.commissionRate}% split)`
-                  : 'No stylist selected'
-                : 'Salon Administrator'}
+            <p className="text-[10px] text-[#7C756A] truncate mt-1 leading-none capitalize">
+              {displaySubtitle}
             </p>
           </div>
         </div>
-        <Link
-          href="/login"
-          className="mt-3 flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-[#605B52] hover:text-[#1A1916] hover:bg-[#E8E5DF]/60 transition-colors w-full"
+        <button
+          type="button"
+          disabled={isLoggingOut}
+          onClick={handleLogout}
+          className="mt-3 flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-[#605B52] hover:text-[#1A1916] hover:bg-[#E8E5DF]/60 transition-colors w-full disabled:opacity-60"
         >
           <LogOut className="w-4 h-4 text-[#968F83]" />
-          Logout
-        </Link>
+          <span>{isLoggingOut ? 'Signing out...' : 'Logout'}</span>
+        </button>
       </div>
     </>
   );
 
   return (
     <div className="flex flex-col h-screen bg-[#F9F8F6] text-[#262420] font-sans overflow-hidden">
-      {/* Top Interactive Role Switcher Bar */}
-      <RoleSwitcherBar />
+      {isDemoMode && <RoleSwitcherBar />}
 
       <div className="flex flex-1 min-h-0 relative">
-        {/* ── Mobile overlay backdrop ── */}
         {sidebarOpen && (
           <div
             className="fixed inset-0 z-40 bg-[#1A1916]/40 backdrop-blur-sm lg:hidden"
@@ -137,14 +194,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           />
         )}
 
-        {/* ── Mobile drawer sidebar ── */}
         <aside
           className={cn(
             'fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-[#E8E5DF] flex flex-col transition-transform duration-300 ease-in-out lg:hidden',
             sidebarOpen ? 'translate-x-0' : '-translate-x-full'
           )}
         >
-          {/* Close button for mobile drawer */}
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
@@ -156,14 +211,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           {sidebarContent}
         </aside>
 
-        {/* ── Desktop static sidebar ── */}
         <aside className="hidden lg:flex w-64 bg-white border-r border-[#E8E5DF] flex-col flex-shrink-0">
           {sidebarContent}
         </aside>
 
-        {/* ── Main content ── */}
         <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-          {/* Mobile top bar with hamburger */}
           <div className="lg:hidden flex items-center h-14 px-4 border-b border-[#E8E5DF] bg-white flex-shrink-0">
             <button
               type="button"
@@ -173,7 +225,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <Link href="/dashboard" className="flex items-center gap-2 ml-3 text-lg font-bold text-[#262420]">
+            <Link href={getDefaultHomeForRole(effectiveRole)} className="flex items-center gap-2 ml-3 text-lg font-bold text-[#262420]">
               <div className="bg-[#A49A87] text-[#1C1A17] p-1.5 rounded-md">
                 <Scissors className="w-4 h-4" />
               </div>
@@ -189,4 +241,3 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
-

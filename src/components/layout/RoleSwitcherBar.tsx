@@ -15,6 +15,7 @@ export function RoleSwitcherBar() {
     setMounted(true);
   }, []);
 
+  if (process.env.NEXT_PUBLIC_DEMO_MODE !== 'true') return null;
   if (!mounted) return null;
 
   const handleRoleChange = (role: UserRole) => {

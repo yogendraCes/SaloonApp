@@ -30,58 +30,61 @@ Tracked per `writing-block.md` Section 16. A task is marked `[x]` only after imp
 - [x] Configure Row Level Security (RLS) policies, grants, and `SECURITY DEFINER` helpers (`0002_rls_policies.sql`)
 - [x] Add idempotent Zenyme Studio seed migration (`0004_seed_zenyme_studio.sql`)
 - [x] Implement server-side database types, error mapping, and salon catalog helper (`src/types/database.ts`, `src/lib/errors.ts`, `src/lib/db/salon.ts`)
-- [ ] Apply migrations to a live/local Supabase instance once credentials are configured in `.env.local`
+- [x] Apply migrations to live Supabase instance (`0001`–`0005`) and verify seeded catalog + RLS isolation (`42501` for `anon` on sensitive tables)
 
 ## Phase 3 — Authentication and Authorization
-- [ ] Implement customer, salon owner, and stylist registration
-- [ ] Implement login, logout, forgot password, and password reset
-- [ ] Add `middleware.ts` session refresh and protected route enforcement
-- [ ] Implement server-side RBAC across all roles
-- [ ] Gate/remove demo `RoleSwitcherBar` from authenticated production flows
+- [x] Implement customer, salon owner, and stylist registration (`/register`, `0006_auth_profile_trigger.sql`)
+- [x] Implement real login, logout, forgot password, reset password, and PKCE callback (`/login`, `/api/auth/logout`, `/forgot-password`, `/reset-password`, `/auth/callback`)
+- [x] Add `src/middleware.ts` session refresh and protected route enforcement
+- [x] Implement server-side RBAC (`src/lib/auth/rbac.ts`, `src/lib/auth/session.ts`) and `/account` profile page
+- [x] Gate demo `RoleSwitcherBar` behind `NEXT_PUBLIC_DEMO_MODE === 'true'`
+- [x] Run `0006_auth_profile_trigger.sql` in Supabase SQL Editor and verify live signup/login & owner onboarding
 
 ## Phase 4 — Salon Management
-- [ ] Salon creation, profile editing, address/hours, and image uploads
-- [ ] Services CRUD with categories, active status, and stylist assignments
-- [ ] Staff CRUD with profiles, working hours, breaks, and days off
+- [x] Salon profile, booking rules, weekly operating hours, and holidays management (`/settings`, `/api/salon/settings`, `/api/salon/holidays`)
+- [x] Services CRUD with categories, durations, buffers, pricing, and active/inactive toggle (`/services`, `/api/salon/services`)
+- [x] Staff CRUD with profiles, assigned services, effective-dated compensation configs, and working hours/breaks (`/staff`, `/api/salon/staff`)
 
 ## Phase 5 — Core Booking Engine
-- [ ] Implement server-side availability calculator (hours, exceptions, duration, buffers, timezone)
-- [ ] Implement concurrency-safe appointment booking endpoint/RPC
-- [ ] Enforce appointment status transitions (`pending`, `confirmed`, `completed`, `cancelled`, `no_show`)
-- [ ] Support cancellation, rescheduling, and unique booking references
+- [x] Implement server-side 15-minute availability calculator (`src/lib/booking/availability.ts`, `src/lib/booking/server-availability.ts`, `/api/availability`)
+- [x] Implement guest OTP verification with rate limiting & lockout (`/api/bookings/otp/send`, `/api/bookings/otp/verify`)
+- [x] Implement concurrency-safe `POST /api/bookings` via `create_booking` RPC (multi-service duration, buffer, `'any'` stylist support, `23P01` conflict mapping)
+- [x] Implement `GET/PATCH /api/bookings/[reference]` for cancellation, rescheduling, and scoped guest token authorization
+- [x] Wire `/book` wizard to PostgreSQL catalog, 15-minute availability, OTP verification, and live booking creation
 
 ## Phase 6 — Customer Application
-- [ ] Salon discovery/search and service/stylist browsing
-- [ ] End-to-end customer booking flow backed by database
-- [ ] Customer dashboard (upcoming, history, cancel, reschedule, profile)
+- [x] Wire `/` storefront to live PostgreSQL catalog, categories, stylists, and timezone-aware open/closed hours (`StorefrontClient`)
+- [x] End-to-end guest & customer booking flow with OTP verification and scoped guest link (`/book`, `/booking/[reference]`)
+- [x] Customer portal (`/my-bookings`, `/api/customer/appointments`, `/api/customer/claim`) with upcoming/history, cancel, reschedule, and OTP-verified history claiming
 
 ## Phase 7 — Salon Owner Dashboard
-- [ ] Real database-backed KPI overview and revenue reports
-- [ ] Appointment management (calendar, filters, confirm, cancel, reschedule, complete, no-show)
-- [ ] Customer CRM (profiles, edit, appointment history)
-- [ ] Billing & downloadable/printable receipts
+- [x] Real database-backed KPI overview, daily/weekly/monthly revenue, and stylist/service performance (`/dashboard`, `/api/salon/overview`)
+- [x] Appointment management calendar with role-scoping, status filter, walk-in booking, completion with tips/payment, no-show, and cancel (`/appointments`, `/api/salon/appointments`)
+- [x] Customer CRM with search, edit, and appointment history (`/customers`, `/api/salon/customers`)
+- [x] Billing & downloadable receipts (`/billing`, `/api/salon/billing`)
 
 ## Phase 8 — Independent Stylist Dashboard
-- [ ] Stylist-scoped appointments, availability, and profile management
-- [ ] Verified commission / booth-rent / hybrid earnings calculator and payout history
-- [ ] Working deep-link and scannable QR code generation
+- [x] Stylist-scoped appointments, self-service profile, working hours, and days-off exceptions (`/freelancer`, `/api/stylist/portal`)
+- [x] Immutable `stylist_earnings_ledger` breakdown (commission, tips, booth rent, net take-home) with period filtering and payout history
+- [x] Working `/book?staff=<id>` deep-link and scannable `QRCodeSVG` generation
 
 ## Phase 9 — Payments and Notifications
-- [ ] Razorpay integration with server-side signature & idempotent webhook verification
-- [ ] Refund and transaction reconciliation workflows
-- [ ] Email notifications (and WhatsApp API evaluation)
+- [x] Razorpay order creation, server-side HMAC signature + API verification, idempotent webhook handler, and owner refunds (`/api/payments/razorpay/*`, `/api/webhooks/razorpay`)
+- [x] Transactional email notification service with `notifications` table persistence & Resend adapter (`src/lib/notifications/service.ts`)
+- [ ] Configure live `RAZORPAY_*` & `RESEND_API_KEY` secrets when ready for live payment/email testing (and evaluate official WhatsApp Business API templates)
 
 ## Phase 10 — Testing and Security
-- [ ] Vitest unit tests (availability, status transitions, payouts, timezone)
-- [ ] Integration tests (auth, RLS isolation, concurrent booking, webhooks)
-- [ ] Playwright E2E tests for core user journeys
-- [ ] Security audit (rate limiting, headers, input validation, cross-tenant checks)
+- [x] Vitest unit tests (availability, RBAC, payouts, phone E.164, OTP tokens, Razorpay HMAC, DB error mapping)
+- [x] Live integration tests (`tests/integration/supabase-rls-and-concurrency.test.ts` — RLS isolation + concurrent `23P01` double-booking lock)
+- [x] Playwright E2E smoke test suite configured (`playwright.config.ts`, `e2e/smoke.spec.ts`)
+- [x] Security hardening headers in `next.config.ts` (`nosniff`, `DENY`, `Referrer-Policy`, `Permissions-Policy`)
 
 ## Phase 11 — Production Readiness
-- [ ] Production Supabase migrations, backups, and Vercel env setup
-- [ ] Sentry error monitoring, analytics, performance & image optimization
-- [ ] Legal pages (Privacy Policy, Terms, Support) and production verification
+- [x] Add `/privacy`, `/terms`, `/support`, `/api/health`, and `src/app/error.tsx` boundary
+- [x] Security headers & strict TypeScript/ESLint build enforcement in `next.config.ts`
+- [ ] Rotate Supabase secret key, configure production Vercel env vars, and deploy to custom domain
 
 ## Phase 12 — Documentation and Portfolio
-- [ ] Update `README.md`, architecture/ER diagrams, setup guide, and API docs
-- [ ] Capture verified screenshots and demo walkthrough
+- [x] Update `README.md` with verified full-stack architecture, setup, and scripts
+- [x] Create `docs/API_REFERENCE.md` and `docs/ARCHITECTURE_AND_ER.md`
+- [ ] Capture production screenshots & demo walkthrough video after Vercel deploy

@@ -54,6 +54,22 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, auth AS $$
   LIMIT 1;
 $$;
 
+CREATE OR REPLACE FUNCTION is_customer_profile(p_customer_id UUID) RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, auth AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM customers
+    WHERE id = p_customer_id AND profile_id = auth.uid()
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION staff_serves_customer(p_customer_id UUID, p_salon_id UUID) RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, auth AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM appointments
+    WHERE customer_id = p_customer_id AND staff_id = my_staff_id(p_salon_id)
+  );
+$$;
+
 -- ── Explicit Table Grants ────────────────────────────────────────────────────
 GRANT SELECT ON salons, salon_working_hours, salon_holidays, services, staff, staff_services, staff_working_hours TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO service_role;
@@ -62,7 +78,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON salon_working_hours, salon_holidays, sal
   staff_services, staff_working_hours, staff_availability_exceptions, staff_compensation_configs,
   customers, appointments, appointment_services, payouts, payments, notifications TO authenticated;
 GRANT SELECT, INSERT ON stylist_earnings_ledger TO authenticated;
-GRANT SELECT ON salons, audit_logs TO authenticated;
+GRANT SELECT, UPDATE ON salons TO authenticated;
+GRANT SELECT ON audit_logs TO authenticated;
 
 -- ── Policies ─────────────────────────────────────────────────────────────────
 -- profiles
@@ -113,10 +130,7 @@ CREATE POLICY customers_owner_all ON customers FOR ALL USING (is_salon_owner(sal
 CREATE POLICY customers_self_select ON customers FOR SELECT USING (profile_id = auth.uid());
 CREATE POLICY customers_self_update ON customers FOR UPDATE USING (profile_id = auth.uid()) WITH CHECK (profile_id = auth.uid());
 CREATE POLICY customers_staff_select ON customers FOR SELECT USING (
-  EXISTS (
-    SELECT 1 FROM appointments a
-    WHERE a.customer_id = customers.id AND a.staff_id = my_staff_id(customers.salon_id)
-  )
+  staff_serves_customer(id, salon_id)
 );
 
 -- appointments & appointment_services (zero anon access)
@@ -125,7 +139,7 @@ CREATE POLICY appt_staff_select ON appointments FOR SELECT USING (staff_id = my_
 CREATE POLICY appt_staff_update ON appointments FOR UPDATE
   USING (staff_id = my_staff_id(salon_id)) WITH CHECK (staff_id = my_staff_id(salon_id));
 CREATE POLICY appt_customer_select ON appointments FOR SELECT USING (
-  EXISTS (SELECT 1 FROM customers c WHERE c.id = appointments.customer_id AND c.profile_id = auth.uid())
+  is_customer_profile(customer_id)
 );
 
 CREATE POLICY appt_srv_select ON appointment_services FOR SELECT USING (

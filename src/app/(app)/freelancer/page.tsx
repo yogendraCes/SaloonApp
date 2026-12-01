@@ -1,7 +1,8 @@
 'use client';
 
-import { useStore } from '@/store/useStore';
-import { calculateStylistPayout } from '@/lib/payouts';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   Wallet,
   Share2,
@@ -14,277 +15,568 @@ import {
   Scissors,
   CheckCircle2,
   Sparkles,
-  QrCode,
+  AlertCircle,
+  Trash2,
+  Plus,
 } from 'lucide-react';
-import { useState } from 'react';
-import Link from 'next/link';
+import { getLocalDateISO } from '@/lib/date';
+
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+interface PortalData {
+  staff: {
+    id: string;
+    name: string;
+    role_title: string;
+    bio: string | null;
+    specialties: string[];
+    rating: number | null;
+    salons: { slug: string; name: string; timezone: string };
+  } | null;
+  compensation: {
+    model: 'commission_only' | 'booth_rent_only' | 'hybrid';
+    commission_rate: number;
+    booth_rent_amount: number;
+    booth_rent_cadence: string;
+  } | null;
+  ledgerSummary: {
+    grossBilling: number;
+    commissionEarned: number;
+    totalTips: number;
+    boothRentDeduction: number;
+    adjustments: number;
+    netTakeHome: number;
+  };
+  payouts: Array<{
+    id: string;
+    period_start: string;
+    period_end: string;
+    net_amount: number;
+    status: string;
+  }>;
+  appointments: Array<{
+    id: string;
+    booking_reference: string;
+    starts_at: string;
+    total_duration_minutes: number;
+    total_price: number;
+    tips_amount: number;
+    status: string;
+    notes: string | null;
+    customers: { id: string; name: string; phone_e164: string };
+    appointment_services: Array<{ service_name_snapshot: string }>;
+  }>;
+  workingHours: Array<{
+    day_of_week: number;
+    is_working: boolean;
+    start_time: string | null;
+    end_time: string | null;
+    break_start: string | null;
+    break_end: string | null;
+  }>;
+  exceptions: Array<{
+    id: string;
+    exception_date: string;
+    type: string;
+    reason: string | null;
+  }>;
+}
 
 export default function FreelancerPortalPage() {
-  const { activeStaffId, staff, appointments, services, customers, hasHydrated } = useStore();
+  const [period, setPeriod] = useState<'month' | 'week' | 'all'>('month');
+  const [data, setData] = useState<PortalData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  if (!hasHydrated) {
-    return (
-      <div className="p-4 md:p-8 max-w-7xl mx-auto text-sm text-slate-500">
-        Loading freelancer workspace...
-      </div>
-    );
-  }
+  // Editable profile & schedule state
+  const [bio, setBio] = useState('');
+  const [specialtiesText, setSpecialtiesText] = useState('');
+  const [hours, setHours] = useState<
+    Array<{
+      day_of_week: number;
+      is_working: boolean;
+      start_time: string;
+      end_time: string;
+      break_start: string;
+      break_end: string;
+    }>
+  >([]);
+  const [dayOffDate, setDayOffDate] = useState('');
+  const [dayOffReason, setDayOffReason] = useState('');
 
-  const currentStylist = staff.find((s) => s.id === activeStaffId) || staff[0];
+  const dateRangeParams = useMemo((): Record<string, string> => {
+    const today = getLocalDateISO();
+    if (period === 'month') {
+      return { from: `${today.slice(0, 7)}-01`, to: today };
+    }
+    if (period === 'week') {
+      const d = new Date();
+      d.setDate(d.getDate() - 6);
+      return { from: getLocalDateISO(d), to: today };
+    }
+    return {};
+  }, [period]);
 
-  if (!currentStylist) {
-    return (
-      <div className="p-4 md:p-8 max-w-7xl mx-auto">
-        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-500 text-sm">
-          No stylists configured yet. Add a staff member in Staff Management to view the Freelancer Portal.
-        </div>
-      </div>
-    );
-  }
+  const loadPortal = useCallback(async () => {
+    setError(null);
+    try {
+      const params = new URLSearchParams(dateRangeParams);
+      const res = await fetch(`/api/stylist/portal?${params.toString()}`);
+      const json: PortalData & { error?: { message: string } } = await res.json();
+      if (!res.ok) throw new Error(json?.error?.message || 'Failed to load stylist portal');
+      setData(json);
 
-  // Appointments for this specific freelancer
-  const stylistAppointments = appointments.filter((a) => a.staffId === currentStylist.id);
+      if (json.staff) {
+        setBio(json.staff.bio ?? '');
+        setSpecialtiesText((json.staff.specialties ?? []).join(', '));
+      }
+      if (json.workingHours && json.workingHours.length === 7) {
+        setHours(
+          json.workingHours.map((h) => ({
+            day_of_week: h.day_of_week,
+            is_working: h.is_working,
+            start_time: h.start_time ? h.start_time.slice(0, 5) : '10:00',
+            end_time: h.end_time ? h.end_time.slice(0, 5) : '21:00',
+            break_start: h.break_start ? h.break_start.slice(0, 5) : '',
+            break_end: h.break_end ? h.break_end.slice(0, 5) : '',
+          })),
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Load error');
+    } finally {
+      setLoading(false);
+    }
+  }, [dateRangeParams]);
 
-  const payout = calculateStylistPayout({
-    appointments: stylistAppointments,
-    services,
-    commissionRate: currentStylist.commissionRate,
-    boothRent: currentStylist.boothRent,
-    model: 'hybrid',
-  });
+  useEffect(() => {
+    loadPortal();
+  }, [loadPortal]);
 
-  const completedApps = stylistAppointments.filter((a) => a.status === 'completed');
-  const {
-    grossBilling,
-    commissionEarned,
-    totalTips,
-    boothRentDeduction,
-    workedDaysCount,
-    netTakeHome,
-  } = payout;
-
-  const bookingLink = `${typeof window !== 'undefined' ? window.location.origin : ''}/book?staff=${currentStylist.id}`;
-
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(bookingLink);
+  const handleCopyLink = (link: string) => {
+    navigator.clipboard.writeText(link);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const res = await fetch('/api/stylist/portal', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_profile',
+          bio: bio || null,
+          specialties: specialtiesText
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error?.message || 'Failed to update profile');
+      setSuccessMsg('Stylist profile updated.');
+      await loadPortal();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Update failed');
+    }
+  };
+
+  const handleSaveHours = async () => {
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const res = await fetch('/api/stylist/portal', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_working_hours',
+          working_hours: hours.map((h) => ({
+            day_of_week: h.day_of_week,
+            is_working: h.is_working,
+            start_time: h.is_working ? h.start_time : null,
+            end_time: h.is_working ? h.end_time : null,
+            break_start: h.is_working && h.break_start ? h.break_start : null,
+            break_end: h.is_working && h.break_end ? h.break_end : null,
+          })),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error?.message || 'Failed to update schedule');
+      setSuccessMsg('Working hours saved.');
+      await loadPortal();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Schedule update failed');
+    }
+  };
+
+  const handleAddDayOff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dayOffDate) return;
+    setError(null);
+    try {
+      const res = await fetch('/api/stylist/portal', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'add_exception',
+          exception_date: dayOffDate,
+          type: 'day_off',
+          reason: dayOffReason || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error?.message || 'Failed to add day off');
+      setDayOffDate('');
+      setDayOffReason('');
+      await loadPortal();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add day off');
+    }
+  };
+
+  const handleDeleteException = async (id: string) => {
+    try {
+      await fetch('/api/stylist/portal', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete_exception', exception_id: id }),
+      });
+      await loadPortal();
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleStatusChange = async (apptId: string, status: 'completed' | 'no_show') => {
+    setError(null);
+    try {
+      const res = await fetch(`/api/salon/appointments/${apptId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error?.message || 'Status update failed');
+      await loadPortal();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Update failed');
+    }
+  };
+
+  if (loading) {
+    return <div className="p-4 md:p-8 text-sm text-slate-500">Loading stylist workspace...</div>;
+  }
+
+  if (!data?.staff) {
+    return (
+      <div className="p-4 md:p-8 max-w-4xl mx-auto">
+        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-500 text-sm">
+          No stylist profile is linked to this account yet. Ask your salon owner to link your profile in Staff Management.
+        </div>
+      </div>
+    );
+  }
+
+  const { staff, compensation, ledgerSummary, payouts, appointments, exceptions } = data;
+  const tz = staff.salons?.timezone || 'Asia/Kolkata';
+  const bookingLink = `${typeof window !== 'undefined' ? window.location.origin : ''}/book?staff=${staff.id}`;
+
   return (
     <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-8">
-      {/* ── Header Profile Banner ── */}
-      <div className="bg-gradient-to-r from-slate-900 via-indigo-900 to-slate-900 rounded-2xl p-6 md:p-8 text-white shadow-xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 -mt-10 -mr-10 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-        
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative z-10">
+      {/* Header Banner */}
+      <div className="bg-gradient-to-r from-slate-900 via-indigo-900 to-slate-900 rounded-2xl p-6 md:p-8 text-white shadow-xl">
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="flex items-center gap-5">
-            <div className="w-16 h-16 md:w-20 md:h-20 rounded-2xl bg-emerald-500/20 border-2 border-emerald-400/40 flex items-center justify-center text-emerald-300 font-bold text-2xl shadow-inner">
-              {currentStylist.name.charAt(0)}
+            <div className="w-16 h-16 md:w-20 md:h-20 rounded-2xl bg-emerald-500/20 border-2 border-emerald-400/40 flex items-center justify-center text-emerald-300 font-bold text-2xl">
+              {staff.name.charAt(0)}
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-2xl md:text-3xl font-bold tracking-tight">{currentStylist.name}</h1>
+                <h1 className="text-2xl md:text-3xl font-bold tracking-tight">{staff.name}</h1>
                 <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold px-2.5 py-0.5 rounded-full flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                  Independent Contractor
+                  {compensation ? compensation.model.replace('_', ' ') : 'Stylist'}
                 </span>
               </div>
-              <p className="text-indigo-200 text-sm mt-1">{currentStylist.role}</p>
-              
+              <p className="text-indigo-200 text-sm mt-1">{staff.role_title}</p>
               <div className="flex items-center gap-4 mt-3 text-xs text-slate-300 flex-wrap">
                 <span className="flex items-center gap-1 text-amber-300 font-semibold">
                   <Star className="w-4 h-4 fill-amber-300 text-amber-300" />
-                  {currentStylist.rating || 4.9} Rating
+                  {staff.rating ?? 4.9}
                 </span>
-                <span>•</span>
-                <span className="flex items-center gap-1 text-indigo-300">
-                  <Award className="w-4 h-4" />
-                  {currentStylist.commissionRate}% Commission Split
-                </span>
-                <span>•</span>
-                <span className="text-slate-400">
-                  Daily Booth Rent: ₹{currentStylist.boothRent}
-                </span>
+                {compensation && compensation.model !== 'booth_rent_only' && (
+                  <span className="flex items-center gap-1 text-indigo-300">
+                    <Award className="w-4 h-4" />
+                    {compensation.commission_rate}% Commission
+                  </span>
+                )}
+                {compensation && compensation.model !== 'commission_only' && (
+                  <span className="text-slate-300">Booth Rent: ₹{compensation.booth_rent_amount}/day</span>
+                )}
               </div>
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
-            <Link
-              href={`/book?staff=${currentStylist.id}`}
-              className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 rounded-xl font-bold text-sm transition-all shadow-md active:scale-95"
-            >
-              <Scissors className="w-4 h-4" />
-              Preview My Booking Link
-            </Link>
-          </div>
+          <Link
+            href={`/book?staff=${staff.id}`}
+            className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 rounded-xl font-bold text-sm transition-all"
+          >
+            <Scissors className="w-4 h-4" />
+            Preview My Booking Link
+          </Link>
         </div>
       </div>
 
-      {/* ── Financial Payout & Take-Home Breakdown ── */}
+      {error && (
+        <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
+          <AlertCircle className="w-4 h-4" />
+          <span>{error}</span>
+        </div>
+      )}
+      {successMsg && (
+        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-700">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>{successMsg}</span>
+        </div>
+      )}
+
+      {/* Earnings Ledger Summary */}
       <div>
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <Wallet className="w-5 h-5 text-emerald-600" />
-            Earnings & Take-Home Payout Calculator
+            Earnings & Ledger Summary
           </h2>
-          <span className="text-xs font-medium text-slate-500">Real-time revenue split</span>
+          <div className="flex gap-1.5 bg-white p-1 rounded-lg border border-slate-200 text-xs font-semibold">
+            {[
+              { id: 'week', label: 'Last 7 Days' },
+              { id: 'month', label: 'This Month' },
+              { id: 'all', label: 'All Time' },
+            ].map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setPeriod(p.id as 'week' | 'month' | 'all')}
+                className={`px-3 py-1 rounded-md ${
+                  period === p.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          {/* Gross Revenue */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Gross Revenue</p>
-            <p className="text-2xl font-bold text-slate-900 mt-2">₹{grossBilling.toLocaleString()}</p>
-            <p className="text-[11px] text-slate-400 mt-1">{completedApps.length} completed services</p>
+            <p className="text-xs font-semibold text-slate-500 uppercase">Gross Billing</p>
+            <p className="text-2xl font-bold text-slate-900 mt-2">₹{ledgerSummary.grossBilling.toLocaleString()}</p>
           </div>
-
-          {/* Commission Share */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">My Share ({currentStylist.commissionRate}%)</p>
-            <p className="text-2xl font-bold text-indigo-600 mt-2">₹{commissionEarned.toLocaleString()}</p>
-            <p className="text-[11px] text-indigo-500 mt-1">Direct from services</p>
+            <p className="text-xs font-semibold text-slate-500 uppercase">Service Share</p>
+            <p className="text-2xl font-bold text-indigo-600 mt-2">₹{ledgerSummary.commissionEarned.toLocaleString()}</p>
           </div>
-
-          {/* Tips Earned */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Client Tips (100%)</p>
-            <p className="text-2xl font-bold text-amber-600 mt-2">₹{totalTips.toLocaleString()}</p>
-            <p className="text-[11px] text-amber-600 mt-1">100% kept by stylist</p>
+            <p className="text-xs font-semibold text-slate-500 uppercase">Tips (100%)</p>
+            <p className="text-2xl font-bold text-amber-600 mt-2">₹{ledgerSummary.totalTips.toLocaleString()}</p>
           </div>
-
-          {/* Booth Rent */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Booth Rent Fee</p>
-            <p className="text-2xl font-bold text-rose-600 mt-2">-₹{boothRentDeduction.toLocaleString()}</p>
-            <p className="text-[11px] text-slate-400 mt-1">
-              {workedDaysCount} worked {workedDaysCount === 1 ? 'day' : 'days'} &times; ₹{currentStylist.boothRent}
-            </p>
+            <p className="text-xs font-semibold text-slate-500 uppercase">Booth Rent</p>
+            <p className="text-2xl font-bold text-rose-600 mt-2">-₹{ledgerSummary.boothRentDeduction.toLocaleString()}</p>
           </div>
-
-          {/* Net Take-Home Pay (Highlight) */}
           <div className="bg-gradient-to-br from-emerald-600 to-teal-700 p-5 rounded-xl text-white shadow-md sm:col-span-2 lg:col-span-1">
-            <p className="text-xs font-bold uppercase tracking-wider text-emerald-100 flex items-center gap-1">
+            <p className="text-xs font-bold uppercase text-emerald-100 flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5" />
-              Net Take-Home Pay
+              Net Take-Home
             </p>
-            <p className="text-3xl font-extrabold mt-2">₹{netTakeHome.toLocaleString()}</p>
-            <p className="text-[11px] text-emerald-100 mt-1 font-medium">Ready for payout</p>
+            <p className="text-3xl font-extrabold mt-2">₹{ledgerSummary.netTakeHome.toLocaleString()}</p>
           </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* ── Left Column: Personal Schedule & Bookings ── */}
         <div className="lg:col-span-2 space-y-6">
+          {/* Assigned Appointments */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="p-5 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">My Appointments & Clients</h3>
-                <p className="text-xs text-slate-500 mt-0.5">Appointments assigned to {currentStylist.name}</p>
-              </div>
+              <h3 className="text-lg font-bold text-slate-900">My Appointments</h3>
               <span className="bg-indigo-50 text-indigo-700 text-xs font-semibold px-2.5 py-1 rounded-full">
-                {stylistAppointments.length} Bookings
+                {appointments.length} Bookings
               </span>
             </div>
-
             <div className="divide-y divide-slate-100">
-              {stylistAppointments.length > 0 ? (
-                stylistAppointments.map((app) => {
-                  const customer = customers.find((c) => c.id === app.customerId);
-                  const service = services.find((s) => s.id === app.serviceId);
-                  const servicePrice = service?.price || 0;
-                  const stylistCut = Math.round((servicePrice * currentStylist.commissionRate) / 100);
-
+              {appointments.length > 0 ? (
+                appointments.map((app) => {
+                  const dt = new Date(app.starts_at);
+                  const dateStr = dt.toLocaleDateString('en-IN', { timeZone: tz, day: 'numeric', month: 'short' });
+                  const timeStr = dt.toLocaleTimeString('en-IN', { timeZone: tz, hour: '2-digit', minute: '2-digit' });
                   return (
-                    <div key={app.id} className="p-5 hover:bg-slate-50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div className="flex items-start gap-4">
-                        <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center font-bold text-sm flex-shrink-0 mt-0.5">
-                          {customer?.name.charAt(0)}
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <p className="text-sm font-bold text-slate-900">{customer?.name}</p>
-                            <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${
+                    <div key={app.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-bold text-slate-900">{app.customers.name}</p>
+                          <span
+                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${
                               app.status === 'completed'
                                 ? 'bg-emerald-100 text-emerald-800'
-                                : app.status === 'cancelled'
+                                : app.status === 'cancelled' || app.status === 'no_show'
                                   ? 'bg-rose-100 text-rose-800'
                                   : 'bg-amber-100 text-amber-800'
-                            }`}>
-                              {app.status}
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-500 mt-1 flex items-center gap-2">
-                            <span className="font-semibold text-slate-700">{service?.name}</span>
-                            <span>•</span>
-                            <span className="flex items-center gap-1"><Clock className="w-3 h-3 text-slate-400" /> {app.startTime}</span>
-                            <span>•</span>
-                            <span className="flex items-center gap-1"><Calendar className="w-3 h-3 text-slate-400" /> {app.date}</span>
-                          </p>
-                          {app.notes && (
-                            <p className="text-xs italic text-slate-500 mt-1 bg-slate-100 px-2.5 py-1 rounded-md">
-                              &quot;{app.notes}&quot;
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="text-right sm:border-l sm:border-slate-100 sm:pl-6 flex sm:flex-col justify-between items-end">
-                        <div>
-                          <p className="text-sm font-bold text-slate-900">₹{servicePrice.toLocaleString()}</p>
-                          <p className="text-[11px] text-emerald-600 font-semibold mt-0.5">
-                            Take-Home: ₹{stylistCut + (app.tips || 0)}
-                          </p>
-                        </div>
-                        {app.tips ? (
-                          <span className="text-[10px] bg-amber-50 text-amber-700 font-bold px-2 py-0.5 rounded-full border border-amber-200 mt-1">
-                            +₹{app.tips} tip
+                            }`}
+                          >
+                            {app.status}
                           </span>
-                        ) : null}
+                        </div>
+                        <p className="text-xs text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold text-slate-700">
+                            {app.appointment_services.map((s) => s.service_name_snapshot).join(', ')}
+                          </span>
+                          <span>•</span>
+                          <span className="inline-flex items-center gap-1"><Calendar className="w-3 h-3" /> {dateStr}</span>
+                          <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" /> {timeStr}</span>
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900 mr-2">
+                          ₹{Number(app.total_price).toLocaleString()}
+                        </span>
+                        {(app.status === 'pending' || app.status === 'confirmed') && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(app.id, 'completed')}
+                              className="px-2.5 py-1 rounded bg-emerald-600 text-white text-xs font-semibold"
+                            >
+                              Complete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(app.id, 'no_show')}
+                              className="px-2.5 py-1 rounded border border-rose-200 text-rose-700 text-xs font-semibold"
+                            >
+                              No-show
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   );
                 })
               ) : (
                 <div className="p-8 text-center text-slate-400 text-sm">
-                  No appointments assigned to you yet. Share your booking link to get clients!
+                  No appointments assigned yet. Share your booking link!
                 </div>
               )}
             </div>
           </div>
 
-          {/* Working Days & Schedule Setup */}
-          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <h3 className="text-base font-bold text-slate-900 mb-2">My Availability & Schedule</h3>
-            <p className="text-xs text-slate-500 mb-4">Days you are available for client bookings:</p>
-            
-            <div className="flex flex-wrap gap-2">
-              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => {
-                const isWorking = currentStylist.workingDays?.includes(day);
-                return (
-                  <div
-                    key={day}
-                    className={`px-3 py-2 rounded-lg text-xs font-bold border flex items-center gap-1.5 transition-all ${
-                      isWorking
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                        : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'
-                    }`}
-                  >
-                    <Check className={`w-3.5 h-3.5 ${isWorking ? 'text-emerald-600' : 'text-slate-300'}`} />
-                    {day}
-                  </div>
-                );
-              })}
+          {/* Self-Service Schedule & Exceptions */}
+          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">My Working Hours & Breaks</h3>
+              <button
+                type="button"
+                onClick={handleSaveHours}
+                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold"
+              >
+                Save Schedule
+              </button>
+            </div>
+            <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
+              {hours.map((row, idx) => (
+                <div key={row.day_of_week} className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
+                  <span className="w-10 font-semibold">{DAY_NAMES[row.day_of_week]}</span>
+                  <label className="flex items-center gap-1 mr-2">
+                    <input
+                      type="checkbox"
+                      checked={row.is_working}
+                      onChange={(e) =>
+                        setHours((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, is_working: e.target.checked } : r)),
+                        )
+                      }
+                    />
+                    Work
+                  </label>
+                  {row.is_working && (
+                    <>
+                      <input
+                        type="time"
+                        value={row.start_time}
+                        onChange={(e) =>
+                          setHours((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, start_time: e.target.value } : r)),
+                          )
+                        }
+                        className="px-1.5 py-1 border border-slate-200 rounded"
+                      />
+                      <span>-</span>
+                      <input
+                        type="time"
+                        value={row.end_time}
+                        onChange={(e) =>
+                          setHours((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, end_time: e.target.value } : r)),
+                          )
+                        }
+                        className="px-1.5 py-1 border border-slate-200 rounded"
+                      />
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 space-y-3">
+              <h4 className="text-xs font-bold uppercase text-slate-500">Days Off / Time-Off Exceptions</h4>
+              <form onSubmit={handleAddDayOff} className="flex flex-wrap gap-2">
+                <input
+                  type="date"
+                  required
+                  value={dayOffDate}
+                  onChange={(e) => setDayOffDate(e.target.value)}
+                  className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs"
+                />
+                <input
+                  type="text"
+                  value={dayOffReason}
+                  onChange={(e) => setDayOffReason(e.target.value)}
+                  placeholder="Reason (optional)"
+                  className="flex-1 px-3 py-1.5 border border-slate-200 rounded-lg text-xs"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Day Off
+                </button>
+              </form>
+              {exceptions.length > 0 && (
+                <div className="space-y-1.5">
+                  {exceptions.map((ex) => (
+                    <div key={ex.id} className="flex items-center justify-between text-xs bg-slate-50 px-3 py-2 rounded">
+                      <span>
+                        <strong>{ex.exception_date}</strong> ({ex.type}) {ex.reason ? `• ${ex.reason}` : ''}
+                      </span>
+                      <button type="button" onClick={() => handleDeleteException(ex.id)} className="text-slate-400 hover:text-rose-600">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
 
-        {/* ── Right Column: Shareable Booking Link & QR Code ── */}
+        {/* Right Column: Shareable Link + Real QR Code + Profile + Payouts */}
         <div className="space-y-6">
-          {/* Shareable Link Card */}
           <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex items-center gap-3">
               <div className="bg-indigo-100 text-indigo-700 p-2.5 rounded-xl">
@@ -292,7 +584,7 @@ export default function FreelancerPortalPage() {
               </div>
               <div>
                 <h3 className="text-base font-bold text-slate-900">Your Direct Booking Link</h3>
-                <p className="text-xs text-slate-500">Share on Instagram, WhatsApp, or business cards</p>
+                <p className="text-xs text-slate-500">Share on Instagram, WhatsApp, or cards</p>
               </div>
             </div>
 
@@ -305,44 +597,64 @@ export default function FreelancerPortalPage() {
               />
               <button
                 type="button"
-                onClick={handleCopyLink}
-                className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-semibold text-xs transition-colors flex-shrink-0"
+                onClick={() => handleCopyLink(bookingLink)}
+                className="flex items-center gap-1 bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-semibold text-xs"
               >
                 {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 {copied ? 'Copied!' : 'Copy'}
               </button>
             </div>
 
-            {/* QR Code Simulation Card */}
             <div className="border border-dashed border-slate-200 bg-slate-50/50 p-5 rounded-xl text-center space-y-3">
-              <div className="w-24 h-24 mx-auto bg-white border border-slate-200 rounded-lg p-2 flex flex-col items-center justify-center shadow-xs">
-                <QrCode className="w-16 h-16 text-slate-800" />
-                <span className="text-[9px] text-slate-400 font-mono mt-0.5">SCAN TO BOOK</span>
+              <div className="inline-block bg-white p-3 rounded-xl border border-slate-200 shadow-xs">
+                <QRCodeSVG value={bookingLink} size={112} />
               </div>
               <div>
-                <p className="text-xs font-semibold text-slate-800">Scan & Book {currentStylist.name.split(' ')[0]}</p>
+                <p className="text-xs font-semibold text-slate-800">Scan & Book {staff.name.split(' ')[0]}</p>
                 <p className="text-[11px] text-slate-400 mt-0.5">Clients can scan to book directly</p>
               </div>
             </div>
           </div>
 
-          {/* Freelancer Bio Card */}
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
-            <h3 className="text-base font-bold text-slate-900">Stylist Bio & Specialties</h3>
-            <p className="text-xs text-slate-600 leading-relaxed italic bg-slate-50 p-3 rounded-lg border border-slate-100">
-              &quot;{currentStylist.bio || 'Specialist in haircuts and coloring.'}&quot;
-            </p>
-            
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Top Services</p>
-              <div className="flex flex-wrap gap-1.5">
-                {currentStylist.specialties?.map((spec) => (
-                  <span key={spec} className="bg-indigo-50 text-indigo-700 text-xs font-semibold px-2.5 py-1 rounded-md">
-                    {spec}
-                  </span>
+          <form onSubmit={handleSaveProfile} className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">
+            <h3 className="text-base font-bold text-slate-900">Edit Bio & Specialties</h3>
+            <textarea
+              rows={3}
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              placeholder="Describe your experience and signature styles"
+              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs resize-none"
+            />
+            <input
+              type="text"
+              value={specialtiesText}
+              onChange={(e) => setSpecialtiesText(e.target.value)}
+              placeholder="Balayage, Haircut, Keratin"
+              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs"
+            />
+            <button type="submit" className="w-full py-2 rounded-lg bg-slate-900 text-white text-xs font-bold">
+              Save Bio & Specialties
+            </button>
+          </form>
+
+          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">
+            <h3 className="text-base font-bold text-slate-900">Payout History</h3>
+            {payouts.length === 0 ? (
+              <p className="text-xs text-slate-400">No settled payouts recorded yet.</p>
+            ) : (
+              <div className="divide-y divide-slate-100 text-xs">
+                {payouts.map((p) => (
+                  <div key={p.id} className="py-2 flex justify-between items-center">
+                    <span>
+                      {p.period_start} → {p.period_end}
+                    </span>
+                    <span className="font-bold text-slate-900">
+                      ₹{Number(p.net_amount).toLocaleString()} ({p.status})
+                    </span>
+                  </div>
                 ))}
               </div>
-            </div>
+            )}
           </div>
         </div>
       </div>
