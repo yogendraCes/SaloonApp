@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Users, Calendar, TrendingUp, DollarSign, AlertCircle, ArrowRight } from 'lucide-react';
 
 interface OverviewResponse {
-  salon: { id: string; name: string; timezone: string };
+  salon: { id: string; name: string; slug: string; timezone: string };
   todayISO: string;
   metrics: {
     totalCustomers: number;
@@ -110,13 +110,22 @@ export default function DashboardPage() {
           <h1 className="text-2xl font-bold text-[#262420]">{salon.name} — Overview</h1>
           <p className="text-[#7C756A] text-sm mt-1">Real-time salon operations and revenue metrics.</p>
         </div>
-        <Link
-          href="/appointments"
-          className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-lg bg-[#A49A87] text-[#1C1A17] hover:bg-[#8C8270] hover:text-white transition-colors"
-        >
-          <span>Open Calendar</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            href={salon.slug === 'zenyme-studio' ? '/book' : `/book?salon=${encodeURIComponent(salon.slug)}`}
+            target="_blank"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-lg border border-[#E8E5DF] bg-white text-[#262420] hover:bg-[#F5F4F3] transition-colors"
+          >
+            <span>Public Booking Page</span>
+          </Link>
+          <Link
+            href="/appointments"
+            className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-lg bg-[#A49A87] text-[#1C1A17] hover:bg-[#8C8270] hover:text-white transition-colors"
+          >
+            <span>Open Calendar</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">

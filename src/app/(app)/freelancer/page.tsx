@@ -285,7 +285,12 @@ export default function FreelancerPortalPage() {
 
   const { staff, compensation, ledgerSummary, payouts, appointments, exceptions } = data;
   const tz = staff.salons?.timezone || 'Asia/Kolkata';
-  const bookingLink = `${typeof window !== 'undefined' ? window.location.origin : ''}/book?staff=${staff.id}`;
+  const salonQuery =
+    staff.salons?.slug && staff.salons.slug !== 'zenyme-studio'
+      ? `&salon=${encodeURIComponent(staff.salons.slug)}`
+      : '';
+  const bookingPath = `/book?staff=${staff.id}${salonQuery}`;
+  const bookingLink = `${typeof window !== 'undefined' ? window.location.origin : ''}${bookingPath}`;
 
   return (
     <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-8">
@@ -324,7 +329,7 @@ export default function FreelancerPortalPage() {
           </div>
 
           <Link
-            href={`/book?staff=${staff.id}`}
+            href={bookingPath}
             className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 rounded-xl font-bold text-sm transition-all"
           >
             <Scissors className="w-4 h-4" />

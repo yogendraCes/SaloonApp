@@ -76,11 +76,13 @@ function BookingWizard() {
   const [cancelledSuccess, setCancelledSuccess] = useState(false);
 
   // Load public catalog from PostgreSQL
+  const salonSlugParam = searchParams.get('salon') || 'zenyme-studio';
+
   useEffect(() => {
     let active = true;
     async function loadCatalog() {
       try {
-        const res = await fetch('/api/public/salon?slug=zenyme-studio');
+        const res = await fetch(`/api/public/salon?slug=${encodeURIComponent(salonSlugParam)}`);
         const json = await res.json();
         if (!active) return;
         setSalon(json.salon ?? null);
@@ -110,7 +112,7 @@ function BookingWizard() {
     return () => {
       active = false;
     };
-  }, [searchParams]);
+  }, [searchParams, salonSlugParam]);
 
   const totalDuration = useMemo(
     () => selectedServices.reduce((sum, s) => sum + s.duration_minutes, 0),

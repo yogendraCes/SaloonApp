@@ -11,7 +11,7 @@ export async function GET() {
 
     const { data: salon, error: salonErr } = await supabase
       .from('salons')
-      .select('id, name, timezone')
+      .select('id, name, slug, timezone')
       .eq('id', salonId)
       .single();
     if (salonErr) throw mapPostgresError(salonErr);
